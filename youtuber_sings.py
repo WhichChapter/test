@@ -879,52 +879,52 @@ def main():
             print(f"  Placed {placed_words}/{len(targets)} lyric words...")
 
 
-# Save the completed raw vocal track before mixing it with the karaoke.
-# Loudness processing happens AFTER every spoken clip has been assembled.
-raw_vocal_path = WORK / "YouTuber_Sings_raw_vocals_v9.wav"
-processed_vocal_path = WORK / "YouTuber_Sings_normalised_vocals_v9.wav"
+    # Save the completed raw vocal track before mixing it with the karaoke.
+    # Loudness processing happens AFTER every spoken clip has been assembled.
+    raw_vocal_path = WORK / "YouTuber_Sings_raw_vocals_v9.wav"
+    processed_vocal_path = WORK / "YouTuber_Sings_normalised_vocals_v9.wav"
 
-sf.write(raw_vocal_path, vocal, SAMPLE_RATE)
+    sf.write(raw_vocal_path, vocal, SAMPLE_RATE)
 
-ffmpeg = shutil.which("ffmpeg")
-processed_vocal = vocal
+    ffmpeg = shutil.which("ffmpeg")
+    processed_vocal = vocal
 
-if ffmpeg:
-    try:
-        normalise_vocals_to_reference(
-            ffmpeg,
-            raw_vocal_path,
-            REFERENCE_VOCALS,
-            processed_vocal_path,
-        )
-        processed_vocal, _ = librosa.load(
-            str(processed_vocal_path),
-            sr=SAMPLE_RATE,
-            mono=True,
-        )
-        processed_vocal = np.asarray(processed_vocal, dtype=np.float32)
+    if ffmpeg:
+        try:
+            normalise_vocals_to_reference(
+                ffmpeg,
+                raw_vocal_path,
+                REFERENCE_VOCALS,
+                processed_vocal_path,
+            )
+            processed_vocal, _ = librosa.load(
+                str(processed_vocal_path),
+                sr=SAMPLE_RATE,
+                mono=True,
+            )
+            processed_vocal = np.asarray(processed_vocal, dtype=np.float32)
 
-    except Exception as exc:
-        print("\nWARNING: Vocal loudness processing failed.")
-        print(f"Reason: {exc}")
-        print("Using the original unprocessed vocal track instead.")
-else:
-    print("\nWARNING: FFmpeg not found.")
-    print("Using the original unprocessed vocal track.")
+        except Exception as exc:
+            print("\nWARNING: Vocal loudness processing failed.")
+            print(f"Reason: {exc}")
+            print("Using the original unprocessed vocal track instead.")
+    else:
+        print("\nWARNING: FFmpeg not found.")
+        print("Using the original unprocessed vocal track.")
 
-# Mix karaoke first, then add the processed vocals at the original
-# reference-vocal position plus the known 8-second karaoke intro.
-offset = int(KARAOKE_VOCAL_OFFSET * SAMPLE_RATE)
-total = max(len(karaoke), offset + len(processed_vocal))
-mix = np.zeros(total, dtype=np.float32)
+    # Mix karaoke first, then add the processed vocals at the original
+    # reference-vocal position plus the known 8-second karaoke intro.
+    offset = int(KARAOKE_VOCAL_OFFSET * SAMPLE_RATE)
+    total = max(len(karaoke), offset + len(processed_vocal))
+    mix = np.zeros(total, dtype=np.float32)
 
-mix[:len(karaoke)] += karaoke * INSTRUMENTAL_GAIN
-mix[offset:offset + len(processed_vocal)] += processed_vocal
+    mix[:len(karaoke)] += karaoke * INSTRUMENTAL_GAIN
+    mix[offset:offset + len(processed_vocal)] += processed_vocal
 
-# Final safety protection against clipping in the combined mix.
-peak = float(np.max(np.abs(mix))) if len(mix) else 0.0
-if peak > 0.98:
-    mix *= 0.98 / peak
+    # Final safety protection against clipping in the combined mix.
+    peak = float(np.max(np.abs(mix))) if len(mix) else 0.0
+    if peak > 0.98:
+        mix *= 0.98 / peak
 
 
     wav_path = WORK / "YouTuber_Sings_preview_v9.wav"

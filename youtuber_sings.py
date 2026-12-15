@@ -48,6 +48,7 @@ SOURCE_FILES = [
     Path(r"C:\Users\reube\Downloads\OUTSMARTING A MIND READER....mp3"),
     Path(r"C:\Users\reube\Downloads\MOM STOLE MY VIDEO GAMES!!!.mp3"),
     Path(r"C:\Users\reube\Downloads\Minecraft ｜ I'M BACK IN PRISON!! ｜ Escapists 2 Custom Map.mp3"),
+    Path(r"D:\I'm BACK and I'm Moving House in Minecraft.. (Part 24) - DanTDM.mp3"),
 ]
 
 OUTPUT = Path(r"C:\Users\reube\Downloads\YouTuber Sings - Stop The Wedding.mp3")
@@ -679,6 +680,36 @@ def add_manual_candidates(audio, source_id, phone_text):
     return candidates
 
 
+def active_speech_rms(audio, frame_seconds=0.05):
+    """Estimate a typical active-speech level, ignoring silent frames."""
+    audio = np.asarray(audio, dtype=np.float32)
+    frame = max(1, int(frame_seconds * SAMPLE_RATE))
+    if len(audio) < frame:
+        return float(np.sqrt(np.mean(audio * audio) + 1e-12)) if len(audio) else 0.0
+
+    usable = len(audio) // frame * frame
+    frames = audio[:usable].reshape(-1, frame)
+    levels = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
+    peak_level = float(np.max(levels)) if len(levels) else 0.0
+    active = levels[levels > max(1e-4, peak_level * 0.05)]
+    if not len(active):
+        return 0.0
+    return float(np.percentile(active, 70))
+
+
+def boost_quiet_clip(clip, target_rms, max_boost=3.0):
+    """Boost only quieter clips; leave already-loud clips unchanged."""
+    current_rms = active_speech_rms(clip)
+    if current_rms <= 1e-6 or target_rms <= 0:
+        return clip, 1.0
+
+    gain = min(max_boost, target_rms / current_rms)
+    peak = float(np.max(np.abs(clip))) if len(clip) else 0.0
+    if peak > 1e-8:
+        gain = min(gain, 0.95 / peak)
+    return np.asarray(clip * gain, dtype=np.float32), float(gain)
+
+
 def fit_audio_clip(audio, wanted_samples):
     if wanted_samples <= 0 or len(audio) < 100:
         return np.zeros(max(0, wanted_samples), dtype=np.float32), 1.0
@@ -742,6 +773,9 @@ def main():
     print("Loading karaoke and reference vocals...")
     karaoke = load_audio(KARAOKE)
     reference = load_audio(REFERENCE_VOCALS)
+    reference_speech_rms = active_speech_rms(reference)
+    clip_level_target = reference_speech_rms * 0.72
+    print(f"Reference active-vocal level target: {clip_level_target:.4f} RMS")
 
     print("\nLoading Whisper...")
     model = WhisperModel(
@@ -849,6 +883,7 @@ def main():
         clip = src[sa:sb].copy()
 
         fitted, actual_rate = fit_audio_clip(clip, b - a)
+        fitted, clip_gain = boost_quiet_clip(fitted, clip_level_target)
         vocal[a:b] += fitted * VOCAL_GAIN
 
         chosen["used"] += 1
@@ -862,7 +897,7 @@ def main():
             placed_groups, target_text, f"{start:.3f}", f"{end:.3f}",
             source_name, chosen["text"], f"{chosen['start']:.3f}",
             f"{chosen['end']:.3f}", f"{phonetic:.4f}",
-            f"{ratio:.4f}", f"{actual_rate:.4f}", chosen["used"]
+            f"{ratio:.4f}", f"{actual_rate:.4f}", f"{clip_gain:.4f}", chosen["used"]
         ])
         report_lines.append(
             f"{placed_groups:04d}. {start:7.2f}-{end:7.2f}s | PLACED"
@@ -947,7 +982,7 @@ def main():
         writer.writerow([
             "group_number", "target_text", "target_start", "target_end",
             "source_file", "source_text", "source_start", "source_end",
-            "phonetic_distance", "duration_ratio", "stretch_rate", "reuse_count"
+            "phonetic_distance", "duration_ratio", "stretch_rate", "clip_gain", "reuse_count"
         ])
         writer.writerows(match_rows)
 
